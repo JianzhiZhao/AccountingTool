@@ -9,7 +9,8 @@ vi.mock("@/lib/backend", () => ({ isSqliteDevelopment: () => true }));
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-const { categoryId, listFavorites, listTags, saveExpense } = vi.hoisted(() => ({
+const { categoryId, getFormDefaults, listFavorites, listTags, saveExpense } = vi.hoisted(() => ({
+  getFormDefaults: vi.fn().mockResolvedValue({}),
   categoryId: "11111111-1111-4111-8111-111111111111",
   listFavorites: vi.fn().mockResolvedValue([
     {
@@ -49,11 +50,45 @@ vi.mock("@/lib/data", () => ({
   listFavorites,
   listTags,
   saveExpense,
+  getFormDefaults,
 }));
 
 describe("ExpenseForm", () => {
   afterEach(cleanup);
-  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); localStorage.clear(); });
+  beforeEach(() => { vi.clearAllMocks(); getFormDefaults.mockResolvedValue({}); sessionStorage.clear(); localStorage.clear(); });
+
+  it("fills a new form with the saved defaults and returns to them after saving", async () => {
+    getFormDefaults.mockResolvedValue({ item_name: "通勤", amount: 30, note: "悠遊卡", currency_code: "JPY", tag_ids: ["22222222-2222-4222-8222-222222222222"] });
+    render(<ExpenseForm />);
+    expect((await screen.findByLabelText("項目名稱 *") as HTMLInputElement).value).toBe("通勤");
+    expect((screen.getByLabelText("金額 *") as HTMLInputElement).value).toBe("30");
+    expect((screen.getByLabelText("幣別 *") as HTMLSelectElement).value).toBe("JPY");
+    expect((screen.getByLabelText(/可換多少 TWD/) as HTMLInputElement).value).toBe("0.22");
+    expect((screen.getByLabelText("備註（選填）") as HTMLTextAreaElement).value).toBe("悠遊卡");
+    expect(screen.getByRole("button", { name: "#通勤" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.change(screen.getByLabelText("項目名稱 *"), { target: { value: "計程車" } });
+    fireEvent.click(screen.getByRole("button", { name: "完成記帳" }));
+    await waitFor(() => expect(saveExpense).toHaveBeenCalledWith(expect.objectContaining({ item_name: "計程車", amount: 30 }), undefined));
+    await waitFor(() => expect((screen.getByLabelText("項目名稱 *") as HTMLInputElement).value).toBe("通勤"));
+  });
+
+  it("does not overwrite what the user already typed when defaults arrive late", async () => {
+    render(<ExpenseForm />);
+    await screen.findByRole("option", { name: "交通" });
+    cleanup();
+
+    let resolve!: (value: object) => void;
+    getFormDefaults.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    render(<ExpenseForm />);
+    // Cached settings render first; typing before the fresh defaults arrive must win.
+    fireEvent.change(await screen.findByLabelText("項目名稱 *"), { target: { value: "自己輸入" } });
+    resolve({ item_name: "遲到的預設", amount: 99 });
+    await waitFor(() => expect(getFormDefaults).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect((screen.getByLabelText("項目名稱 *") as HTMLInputElement).value).toBe("自己輸入");
+    expect((screen.getByLabelText("金額 *") as HTMLInputElement).value).toBe("");
+  });
 
   it("automatically redirects when settings require login", async () => {
     vi.mocked(listCategories).mockRejectedValueOnce({ code: "SESSION_MISSING" });
@@ -99,7 +134,8 @@ describe("ExpenseForm", () => {
     render(<ExpenseForm />);
     await screen.findByRole("option", { name: "交通" });
     cleanup();
-    expect(localStorage.length).toBe(1);
+    expect(localStorage.getItem("accounting:expense-settings:v1")).not.toBeNull();
+    expect(localStorage.getItem("accounting:expense-form-defaults:v1")).not.toBeNull();
 
     vi.mocked(listCategories).mockRejectedValueOnce({ code: "SESSION_MISSING" });
     render(<ExpenseForm />);

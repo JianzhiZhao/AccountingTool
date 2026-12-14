@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reorderById, SettingsManager } from "../settings-manager";
 
-const { reorderCategories, reorderTags, toggleCurrency, toggleTag } = vi.hoisted(() => ({
+const { getFormDefaults, reorderCategories, reorderTags, saveFormDefaults, toggleCurrency, toggleTag } = vi.hoisted(() => ({
+  getFormDefaults: vi.fn().mockResolvedValue({}),
+  saveFormDefaults: vi.fn().mockResolvedValue(undefined),
   reorderCategories: vi.fn().mockResolvedValue(undefined),
   reorderTags: vi.fn().mockResolvedValue(undefined),
   toggleCurrency: vi.fn().mockResolvedValue(undefined),
@@ -33,6 +35,8 @@ vi.mock("@/lib/data", () => ({
   reorderTags,
   toggleCurrency,
   toggleTag,
+  getFormDefaults,
+  saveFormDefaults,
 }));
 
 describe("SettingsManager currency defaults", () => {
@@ -84,5 +88,41 @@ describe("SettingsManager currency defaults", () => {
     render(<SettingsManager />);
     fireEvent.click(await screen.findByRole("button", { name: "啟用 Tag 旅遊" }));
     await waitFor(() => expect(toggleTag).toHaveBeenCalledWith("44444444-4444-4444-8444-444444444444", true));
+  });
+});
+
+describe("SettingsManager expense form defaults", () => {
+  afterEach(cleanup);
+  beforeEach(() => { saveFormDefaults.mockClear(); getFormDefaults.mockResolvedValue({}); });
+
+  it("saves every chosen field and skips the ones left empty", async () => {
+    render(<SettingsManager />);
+    fireEvent.click(await screen.findByRole("button", { name: "預付支出" }));
+    fireEvent.change(screen.getByLabelText("項目名稱"), { target: { value: "午餐" } });
+    fireEvent.change(screen.getByLabelText("付款日期"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("分類"), { target: { value: "22222222-2222-4222-8222-222222222222" } });
+    fireEvent.change(screen.getByLabelText("金額"), { target: { value: "120" } });
+    fireEvent.change(screen.getByLabelText("幣別"), { target: { value: "JPY" } });
+    fireEvent.change(screen.getByLabelText("1 JPY 可換多少 TWD"), { target: { value: "0.21" } });
+    fireEvent.change(screen.getByLabelText("期數"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "#工作" }));
+    expect(screen.queryByRole("button", { name: "#旅遊" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "儲存預設值" }));
+
+    await waitFor(() => expect(saveFormDefaults).toHaveBeenCalledWith({
+      expense_type: "prepaid", amortization_unit: "month", amortization_periods: 6, item_name: "午餐", date_offset_days: 1,
+      amount: 120, currency_code: "JPY", exchange_rate_to_twd: 0.21, category_id: "22222222-2222-4222-8222-222222222222",
+      tag_ids: ["33333333-3333-4333-8333-333333333333"],
+    }));
+    expect(await screen.findByText(/記一筆預設值已儲存/)).toBeTruthy();
+  });
+
+  it("shows saved defaults and drops references to disabled tags", async () => {
+    getFormDefaults.mockResolvedValue({ item_name: "咖啡", tag_ids: ["33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"] });
+    render(<SettingsManager />);
+    expect((await screen.findByLabelText("項目名稱") as HTMLInputElement).value).toBe("咖啡");
+    expect(screen.getByRole("button", { name: "#工作" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "儲存預設值" }));
+    await waitFor(() => expect(saveFormDefaults).toHaveBeenCalledWith({ item_name: "咖啡", tag_ids: ["33333333-3333-4333-8333-333333333333"] }));
   });
 });

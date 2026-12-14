@@ -5,6 +5,7 @@ import { isSqliteDevelopment } from "@/lib/backend";
 import { getSqliteDatabase, LOCAL_USER_ID } from "@/lib/sqlite/database";
 import { paymentDateSchema, normalizeExpenseInput, categoryNameSchema, exchangeRateSchema, orderedIdsSchema, tagIdsSchema, tagNameSchema } from "@/lib/validation";
 import { generateAmortizationSchedule } from "@/lib/amortization";
+import { formDefaultsSchema, parseFormDefaults } from "@/lib/form-defaults";
 import type { ImportedExpenseRecord } from "@/types/domain";
 
 export const runtime = "nodejs";
@@ -19,6 +20,10 @@ export async function GET(request: NextRequest) {
   try {
     const db = getSqliteDatabase(); const resource = request.nextUrl.searchParams.get("resource");
     const includeInactive = request.nextUrl.searchParams.get("includeInactive") === "true";
+    if (resource === "formDefaults") {
+      const row = db.prepare("select expense_form_defaults from user_settings where user_id=?").get(LOCAL_USER_ID) as { expense_form_defaults: string } | undefined;
+      return NextResponse.json(parseFormDefaults(JSON.parse(row?.expense_form_defaults ?? "{}")));
+    }
     if (resource === "categories") {
       const rows = db.prepare(`select * from categories ${includeInactive ? "" : "where is_active = 1"} order by sort_order, name collate nocase`).all();
       return NextResponse.json(rows.map((row) => booleanRow(row as Record<string, unknown>)));
@@ -67,6 +72,11 @@ export async function POST(request: NextRequest) {
   if (!isSqliteDevelopment()) return unavailable();
   try {
     const db = getSqliteDatabase(); const body = await request.json() as Record<string, unknown>; const action = String(body.action ?? ""); const now = new Date().toISOString();
+    if (action === "saveFormDefaults") {
+      const defaults = formDefaultsSchema.parse(body.defaults ?? {});
+      db.prepare("insert into user_settings (user_id, expense_form_defaults, created_at, updated_at) values (?, ?, ?, ?) on conflict(user_id) do update set expense_form_defaults=excluded.expense_form_defaults, updated_at=excluded.updated_at").run(LOCAL_USER_ID, JSON.stringify(defaults), now, now);
+      return NextResponse.json({ ok: true });
+    }
     if (action === "updatePrepaidPaymentDate") {
       const date = paymentDateSchema.parse(body.expense_date);
       const id = String(body.id ?? "");

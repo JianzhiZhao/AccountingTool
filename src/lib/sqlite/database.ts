@@ -10,7 +10,7 @@ const globalSqlite = globalThis as typeof globalThis & {
 };
 
 export const LOCAL_USER_ID = "local-dev-user";
-const LOCAL_SCHEMA_VERSION = 8;
+const LOCAL_SCHEMA_VERSION = 9;
 
 export function getSqliteDatabase() {
   if (process.env.NODE_ENV !== "development") throw new Error("SQLite 僅能在開發模式使用");
@@ -198,7 +198,16 @@ export function getSqliteDatabase() {
     );
     create index if not exists favorite_template_tags_tag_idx on favorite_template_tags(tag_id, favorite_template_id);
   `);
+  database.exec(`
+    create table if not exists user_settings (
+      user_id text primary key,
+      expense_form_defaults text not null default '{}',
+      created_at text not null,
+      updated_at text not null
+    );
+  `);
   const now = new Date().toISOString();
+  database.prepare("insert or ignore into user_settings (user_id, created_at, updated_at) values (?, ?, ?)").run(LOCAL_USER_ID, now, now);
   database.prepare("insert or ignore into enabled_currencies (user_id, code, is_active, default_exchange_rate_to_twd, created_at, updated_at) values (?, 'TWD', 1, '1', ?, ?)").run(LOCAL_USER_ID, now, now);
   database.prepare("update enabled_currencies set is_active=1, default_exchange_rate_to_twd='1' where code='TWD'").run();
   database.exec(`pragma user_version = ${LOCAL_SCHEMA_VERSION}`);

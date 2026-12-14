@@ -1,4 +1,5 @@
 import type { Category, EnabledCurrency, FavoriteTemplate, Tag } from "@/types/domain";
+import { parseFormDefaults, type ExpenseFormDefaults } from "@/lib/form-defaults";
 
 // Local, non-authoritative copy of the "記一筆" settings so the form can render
 // instantly while fresh data loads. Supabase stays the only source of truth:
@@ -29,6 +30,21 @@ export function writeCachedSettings(data: ExpenseSettings) {
   try { storage()?.setItem(KEY, JSON.stringify({ savedAt: Date.now(), data })); } catch { /* quota or privacy mode */ }
 }
 
+const DEFAULTS_KEY = "accounting:expense-form-defaults:v1";
+
+export function readCachedFormDefaults(): ExpenseFormDefaults | null {
+  try {
+    const raw = storage()?.getItem(DEFAULTS_KEY);
+    return raw ? parseFormDefaults(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedFormDefaults(defaults: ExpenseFormDefaults) {
+  try { storage()?.setItem(DEFAULTS_KEY, JSON.stringify(defaults)); } catch { /* quota or privacy mode */ }
+}
+
 export function clearCachedSettings() {
-  try { storage()?.removeItem(KEY); } catch { /* ignore */ }
+  try { storage()?.removeItem(KEY); storage()?.removeItem(DEFAULTS_KEY); } catch { /* ignore */ }
 }

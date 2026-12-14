@@ -3,6 +3,7 @@ import { CONNECTION_MESSAGE, isSessionExpired, withAuthTimeout } from "@/lib/sup
 import { isSqliteDevelopment } from "@/lib/backend";
 import { normalizeExpenseInput, paymentDateSchema } from "@/lib/validation";
 import { todayInTaipei } from "@/lib/date";
+import { formDefaultsSchema, parseFormDefaults, type ExpenseFormDefaults } from "@/lib/form-defaults";
 import type { Category, EnabledCurrency, Expense, ExpenseFilters, ExpenseInput, FavoriteInput, FavoriteTemplate, ImportedExpenseRecord, Tag } from "@/types/domain";
 
 const LOCAL_USER_ID = "local-dev-user";
@@ -258,6 +259,26 @@ export async function toggleFavorite(id: string, isActive: boolean) {
 }
 
 export async function currentUserId() { return userId(); }
+
+export const FORM_DEFAULTS_MIGRATION_MESSAGE = "資料庫尚未啟用預設值功能，請先在 Supabase SQL Editor 執行 011_expense_form_defaults.sql。";
+// The column comes from migration 011; until it runs, reads fall back to "no defaults".
+const missingColumn = (error: { code?: string } | null) => error?.code === "42703" || error?.code === "PGRST204";
+
+export async function getFormDefaults(): Promise<ExpenseFormDefaults> {
+  if (isSqliteDevelopment()) return devGet<ExpenseFormDefaults>("formDefaults");
+  const { data, error } = await createClient().from("user_settings").select("expense_form_defaults").maybeSingle();
+  if (missingColumn(error)) return {};
+  if (error) throw error;
+  return parseFormDefaults(data?.expense_form_defaults);
+}
+
+export async function saveFormDefaults(defaults: ExpenseFormDefaults) {
+  const valid = formDefaultsSchema.parse(defaults);
+  if (isSqliteDevelopment()) { await devPost({ action: "saveFormDefaults", defaults: valid }); return; }
+  const { error } = await createClient().from("user_settings").upsert({ user_id: await userId(), expense_form_defaults: valid }, { onConflict: "user_id" });
+  if (missingColumn(error)) throw new Error(FORM_DEFAULTS_MIGRATION_MESSAGE);
+  if (error) throw error;
+}
 
 export async function insertImportedExpense(id: string, input: ExpenseInput, createdAt: string, updatedAt: string) {
   const normalized = normalizeExpenseInput(input);

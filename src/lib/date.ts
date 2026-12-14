@@ -7,6 +7,13 @@ export function todayInTaipei(now = new Date()) {
   }).format(now);
 }
 
+/** Adds whole days to a YYYY-MM-DD date (negative goes back). */
+export function shiftDate(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
 export function monthToDateRange(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();

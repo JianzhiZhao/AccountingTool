@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Hash, Heart, LoaderCircle, Save } from "lucide-react";
 import { generateAmortizationSchedule } from "@/lib/amortization";
-import { saveExpense } from "@/lib/data";
+import { getFormDefaults, saveExpense } from "@/lib/data";
+import { applyFormDefaults, type ExpenseFormDefaults } from "@/lib/form-defaults";
 import { ExpenseSettingsError, loadExpenseSettings } from "@/lib/expense-settings";
-import { clearCachedSettings, readCachedSettings, writeCachedSettings, type ExpenseSettings } from "@/lib/settings-cache";
+import { clearCachedSettings, readCachedFormDefaults, readCachedSettings, writeCachedFormDefaults, writeCachedSettings, type ExpenseSettings } from "@/lib/settings-cache";
 import { withAuthTimeout } from "@/lib/supabase/auth-recovery";
 import { todayInTaipei } from "@/lib/date";
 import { normalizeExpenseInput } from "@/lib/validation";
@@ -31,17 +32,23 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
   const [stale, setStale] = useState(false);
   const [requiresLogin, setRequiresLogin] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Defaults only fill a form the user has not touched yet.
+  const dirty = useRef(false);
+  const defaultsRef = useRef<ExpenseFormDefaults>({});
 
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    function applySettings([allCategories, allCurrencies, f, allTags]: ExpenseSettings) {
+    function applySettings([allCategories, allCurrencies, f, allTags]: ExpenseSettings, defaults: ExpenseFormDefaults) {
       const c = initialExpense ? allCategories.filter((item) => item.is_active || item.id === initialExpense.category_id) : allCategories;
       const u = initialExpense ? allCurrencies.filter((item) => item.is_active || item.code === initialExpense.currency_code) : allCurrencies;
       const assignedTagIds = new Set(initialExpense?.tags?.map((tag) => tag.id) ?? []);
       const visibleTags = initialExpense ? allTags.filter((tag) => tag.is_active || assignedTagIds.has(tag.id)) : allTags;
       setCategories(c); setCurrencies(u); setFavorites(f); setTags(visibleTags);
-      if (!initialExpense && c.length) {
+      if (!initialExpense && c.length && !dirty.current) {
+        defaultsRef.current = defaults;
+        setForm(applyFormDefaults({ ...blank(), category_id: c[0].id }, defaults, { categories: c, currencies: u, tags: visibleTags }));
+      } else if (!initialExpense && c.length) {
         const categoryIds = new Set(c.map((item) => item.id));
         const visibleTagIds = new Set(visibleTags.map((tag) => tag.id));
         // Fresh data may replace a cached copy: drop selections that no longer exist.
@@ -50,6 +57,7 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
       const requested = !initialExpense ? sessionStorage.getItem("favoriteToLoad") : null;
       const favorite = f.find((item) => item.id === requested);
       if (favorite) {
+        dirty.current = true;
         const visibleTagIds = new Set(visibleTags.map((tag) => tag.id));
         setForm((old) => favoriteForm(old, { ...favorite, tags: favorite.tags?.filter((tag) => visibleTagIds.has(tag.id)) }));
         setMessage(`已載入「${favorite.item_name}」，確認後即可儲存。`);
@@ -59,13 +67,17 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
     async function loadSettings() {
       // Show the last known settings immediately (stale-while-revalidate), then refresh.
       const cached = initialExpense ? null : readCachedSettings();
-      if (cached) { applySettings(cached); setLoading(false); }
+      const cachedDefaults = initialExpense ? null : readCachedFormDefaults();
+      if (cached) { applySettings(cached, cachedDefaults ?? {}); setLoading(false); }
+      // Defaults are optional: if they cannot be read, the form still works without them.
+      const defaultsRequest = initialExpense ? Promise.resolve(null) : Promise.resolve().then(() => getFormDefaults()).catch(() => null);
       try {
-        const fresh = await withAuthTimeout(loadExpenseSettings(Boolean(initialExpense), controller.signal));
+        const [fresh, freshDefaults] = await withAuthTimeout(Promise.all([loadExpenseSettings(Boolean(initialExpense), controller.signal), defaultsRequest]));
         if (cancelled) return;
-        applySettings(fresh);
+        applySettings(fresh, freshDefaults ?? cachedDefaults ?? {});
         setStale(false);
         if (!initialExpense) writeCachedSettings(fresh);
+        if (freshDefaults) writeCachedFormDefaults(freshDefaults);
       } catch (cause) {
         if (!cancelled) {
           const loginRequired = cause instanceof ExpenseSettingsError && cause.requiresLogin;
@@ -114,16 +126,17 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
   }, [form.expense_type, form.amount, form.amortization_unit, form.amortization_periods, form.amortization_start_date]);
 
   function update<K extends keyof ExpenseInput>(key: K, value: ExpenseInput[K]) {
+    dirty.current = true;
     setForm((old) => ({ ...old, [key]: value, ...(key === "currency_code" && value === "TWD" ? { exchange_rate_to_twd: 1 } : {}), ...(key === "expense_date" && old.expense_type === "prepaid" && (!old.amortization_start_date || String(value) > old.amortization_start_date) ? { amortization_start_date: String(value) } : {}) }));
   }
-  function changeType(type: "general" | "prepaid") { setForm((old) => type === "general" ? { ...old, expense_type: type, amortization_unit: null, amortization_periods: null, amortization_start_date: null } : { ...old, expense_type: type, amortization_unit: "month", amortization_periods: 12, amortization_start_date: old.expense_date }); }
+  function changeType(type: "general" | "prepaid") { dirty.current = true; setForm((old) => type === "general" ? { ...old, expense_type: type, amortization_unit: null, amortization_periods: null, amortization_start_date: null } : { ...old, expense_type: type, amortization_unit: "month", amortization_periods: 12, amortization_start_date: old.expense_date }); }
   function defaultRateFor(code: string) { return code === "TWD" ? 1 : currencies.find((currency) => currency.code === code)?.default_exchange_rate_to_twd ?? 1; }
-  function changeCurrency(code: string) { setForm((old) => ({ ...old, currency_code: code, exchange_rate_to_twd: defaultRateFor(code) })); }
-  function loadFavorite(favorite: FavoriteTemplate) { const visibleTagIds = new Set(tags.map((tag) => tag.id)); setForm((old) => favoriteForm(old, { ...favorite, tags: favorite.tags?.filter((tag) => visibleTagIds.has(tag.id)) })); setMessage(`已載入「${favorite.item_name}」，確認後即可儲存。`); setError(""); }
-  function toggleTag(tagId: string) { setForm((old) => ({ ...old, tag_ids: old.tag_ids.includes(tagId) ? old.tag_ids.filter((id) => id !== tagId) : [...old.tag_ids, tagId] })); }
+  function changeCurrency(code: string) { dirty.current = true; setForm((old) => ({ ...old, currency_code: code, exchange_rate_to_twd: defaultRateFor(code) })); }
+  function loadFavorite(favorite: FavoriteTemplate) { dirty.current = true; const visibleTagIds = new Set(tags.map((tag) => tag.id)); setForm((old) => favoriteForm(old, { ...favorite, tags: favorite.tags?.filter((tag) => visibleTagIds.has(tag.id)) })); setMessage(`已載入「${favorite.item_name}」，確認後即可儲存。`); setError(""); }
+  function toggleTag(tagId: string) { dirty.current = true; setForm((old) => ({ ...old, tag_ids: old.tag_ids.includes(tagId) ? old.tag_ids.filter((id) => id !== tagId) : [...old.tag_ids, tagId] })); }
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setSaving(true); setMessage(""); setError("");
-    try { const valid = normalizeExpenseInput(form); await saveExpense(valid, initialExpense?.id); setMessage(initialExpense ? "帳目已更新。" : valid.expense_type === "prepaid" ? `預付帳目與 ${valid.amortization_periods} 筆攤提已建立。` : "記帳完成！"); if (!initialExpense) setForm({ ...blank(), category_id: form.category_id, currency_code: form.currency_code, exchange_rate_to_twd: defaultRateFor(form.currency_code) }); onSaved?.(); }
+    try { const valid = normalizeExpenseInput(form); await saveExpense(valid, initialExpense?.id); setMessage(initialExpense ? "帳目已更新。" : valid.expense_type === "prepaid" ? `預付帳目與 ${valid.amortization_periods} 筆攤提已建立。` : "記帳完成！"); if (!initialExpense) { dirty.current = false; setForm(applyFormDefaults({ ...blank(), category_id: form.category_id, currency_code: form.currency_code, exchange_rate_to_twd: defaultRateFor(form.currency_code) }, defaultsRef.current, { categories, currencies, tags })); } onSaved?.(); }
     catch (cause) { setError(cause instanceof Error && !cause.message.includes("invalid input syntax") ? cause.message : "資料格式不正確，請檢查必填欄位。"); }
     finally { setSaving(false); }
   }
