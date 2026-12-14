@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { isSqliteDevelopment } from "@/lib/backend";
 import { CONNECTION_MESSAGE, isSessionExpired, withAuthTimeout } from "@/lib/supabase/auth-recovery";
+import { clearCachedSettings } from "@/lib/settings-cache";
 
 export function SessionRecovery() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export function SessionRecovery() {
     const login = () => { if (active) { router.replace("/login"); router.refresh(); } };
     const { data: { subscription } } = client.auth.onAuthStateChange((event) => {
       // Do not await auth calls inside this callback: the SDK holds its auth lock.
-      if (event === "SIGNED_OUT") login();
+      if (event === "SIGNED_OUT") { clearCachedSettings(); login(); }
       if (event === "TOKEN_REFRESHED" && active) setFailed(false);
     });
     async function recover() {

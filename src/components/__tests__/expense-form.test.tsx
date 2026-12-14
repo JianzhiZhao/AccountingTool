@@ -53,7 +53,7 @@ vi.mock("@/lib/data", () => ({
 
 describe("ExpenseForm", () => {
   afterEach(cleanup);
-  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); });
+  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); localStorage.clear(); });
 
   it("automatically redirects when settings require login", async () => {
     vi.mocked(listCategories).mockRejectedValueOnce({ code: "SESSION_MISSING" });
@@ -76,6 +76,35 @@ describe("ExpenseForm", () => {
     expect(screen.getByRole("status")).toBeTruthy();
     expect(await screen.findByRole("option", { name: "交通" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("renders cached settings immediately and keeps them when the refresh fails", async () => {
+    render(<ExpenseForm />);
+    expect(await screen.findByRole("option", { name: "交通" })).toBeTruthy();
+    cleanup();
+
+    let fail!: (reason: unknown) => void;
+    vi.mocked(listCategories).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    render(<ExpenseForm />);
+    expect(await screen.findByRole("option", { name: "交通" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "完成記帳" })).toBeTruthy();
+
+    fail({ code: "42501" });
+    expect((await screen.findByText(/目前顯示上次載入的分類/))).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("option", { name: "交通" })).toBeTruthy();
+  });
+
+  it("clears cached settings when the session has expired", async () => {
+    render(<ExpenseForm />);
+    await screen.findByRole("option", { name: "交通" });
+    cleanup();
+    expect(localStorage.length).toBe(1);
+
+    vi.mocked(listCategories).mockRejectedValueOnce({ code: "SESSION_MISSING" });
+    render(<ExpenseForm />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login"));
+    expect(localStorage.length).toBe(0);
   });
 
   it("shows category setup only after a successful empty response", async () => {

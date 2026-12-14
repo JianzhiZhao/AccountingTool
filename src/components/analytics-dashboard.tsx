@@ -51,7 +51,7 @@ export function AnalyticsDashboard() {
     const otherValue = summary.byCategory.slice(7).reduce((total, item) => total + item.value, 0);
     return otherValue > 0 ? [...topCategories, { name: "其他", value: otherValue }] : topCategories;
   }, [summary.byCategory]);
-  const sortedExpenses = useMemo(() => [...filtered].sort((a, b) => {
+  const sortedExpenses = useMemo(() => filtered.toSorted((a, b) => {
     const comparison = sortKey === "amount" ? a.amount_twd - b.amount_twd : a.expense_date.localeCompare(b.expense_date);
     return comparison === 0 ? a.id.localeCompare(b.id) : sortDirection === "asc" ? comparison : -comparison;
   }), [filtered, sortKey, sortDirection]);

@@ -26,8 +26,8 @@ describe("session cookie refresh", () => {
     expect(mocks.getUser).not.toHaveBeenCalled();
   });
 
-  it("does not delay login behind server-side token refresh", () => {
+  it("does not delay login or the static app shell behind server-side token refresh", () => {
     expect(config.matcher).not.toContain("/login");
-    expect(config.matcher).toContain("/app/:path*");
+    expect(config.matcher).not.toContain("/app/:path*");
   });
 });

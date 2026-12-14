@@ -82,8 +82,8 @@ export function LoginForm() {
     <h1 className="page-title mb-2">歡迎回來</h1>
     <p className="mb-7 text-stone-500">登入後繼續記錄今天的每一筆支出。</p>
     <form onSubmit={submit} className="space-y-5">
-      <div><label className="label" htmlFor="email">Email</label><input className="field" id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-      <div><label className="label" htmlFor="password">密碼</label><input className="field" id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+      <div><label className="label" htmlFor="email">Email</label><input className="field" id="email" name="email" type="email" autoComplete="username" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+      <div><label className="label" htmlFor="password">密碼</label><input className="field" id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
       {error && <p role="alert" className="rounded-2xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {connectionError && <button type="button" className="btn-secondary w-full" disabled={loading || restoring} onClick={retryRestore}>重試連線並恢復登入</button>}
       <button className="btn-primary w-full" disabled={loading || restoring}>{loading ? <LoaderCircle className="animate-spin" size={18} /> : <LogIn size={18} />}登入</button>

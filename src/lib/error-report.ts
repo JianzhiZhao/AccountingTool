@@ -36,7 +36,7 @@ export function reportExpenseError(report: ErrorReport) {
   try {
     void fetch("/api/client-errors", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify(parsed.data), signal: AbortSignal.timeout(3000),
+      body: JSON.stringify(parsed.data), signal: AbortSignal.timeout(3000), priority: "low",
     }).catch(() => {});
   } catch { /* Reporting must never affect accounting or recursively report itself. */ }
 }

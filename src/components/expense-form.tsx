@@ -7,6 +7,7 @@ import { Check, Hash, Heart, LoaderCircle, Save } from "lucide-react";
 import { generateAmortizationSchedule } from "@/lib/amortization";
 import { saveExpense } from "@/lib/data";
 import { ExpenseSettingsError, loadExpenseSettings } from "@/lib/expense-settings";
+import { clearCachedSettings, readCachedSettings, writeCachedSettings, type ExpenseSettings } from "@/lib/settings-cache";
 import { withAuthTimeout } from "@/lib/supabase/auth-recovery";
 import { todayInTaipei } from "@/lib/date";
 import { normalizeExpenseInput } from "@/lib/validation";
@@ -27,37 +28,54 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
   const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [message, setMessage] = useState(""); const [error, setError] = useState("");
 
   const [loadError, setLoadError] = useState("");
+  const [stale, setStale] = useState(false);
   const [requiresLogin, setRequiresLogin] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    function applySettings([allCategories, allCurrencies, f, allTags]: ExpenseSettings) {
+      const c = initialExpense ? allCategories.filter((item) => item.is_active || item.id === initialExpense.category_id) : allCategories;
+      const u = initialExpense ? allCurrencies.filter((item) => item.is_active || item.code === initialExpense.currency_code) : allCurrencies;
+      const assignedTagIds = new Set(initialExpense?.tags?.map((tag) => tag.id) ?? []);
+      const visibleTags = initialExpense ? allTags.filter((tag) => tag.is_active || assignedTagIds.has(tag.id)) : allTags;
+      setCategories(c); setCurrencies(u); setFavorites(f); setTags(visibleTags);
+      if (!initialExpense && c.length) {
+        const categoryIds = new Set(c.map((item) => item.id));
+        const visibleTagIds = new Set(visibleTags.map((tag) => tag.id));
+        // Fresh data may replace a cached copy: drop selections that no longer exist.
+        setForm((old) => ({ ...old, category_id: categoryIds.has(old.category_id) ? old.category_id : c[0].id, tag_ids: old.tag_ids.filter((id) => visibleTagIds.has(id)) }));
+      }
+      const requested = !initialExpense ? sessionStorage.getItem("favoriteToLoad") : null;
+      const favorite = f.find((item) => item.id === requested);
+      if (favorite) {
+        const visibleTagIds = new Set(visibleTags.map((tag) => tag.id));
+        setForm((old) => favoriteForm(old, { ...favorite, tags: favorite.tags?.filter((tag) => visibleTagIds.has(tag.id)) }));
+        setMessage(`已載入「${favorite.item_name}」，確認後即可儲存。`);
+        sessionStorage.removeItem("favoriteToLoad");
+      }
+    }
     async function loadSettings() {
+      // Show the last known settings immediately (stale-while-revalidate), then refresh.
+      const cached = initialExpense ? null : readCachedSettings();
+      if (cached) { applySettings(cached); setLoading(false); }
       try {
-        const [allCategories, allCurrencies, f, allTags] = await withAuthTimeout(loadExpenseSettings(Boolean(initialExpense), controller.signal));
+        const fresh = await withAuthTimeout(loadExpenseSettings(Boolean(initialExpense), controller.signal));
         if (cancelled) return;
-        const c = initialExpense ? allCategories.filter((item) => item.is_active || item.id === initialExpense.category_id) : allCategories;
-        const u = initialExpense ? allCurrencies.filter((item) => item.is_active || item.code === initialExpense.currency_code) : allCurrencies;
-        const assignedTagIds = new Set(initialExpense?.tags?.map((tag) => tag.id) ?? []);
-        const visibleTags = initialExpense ? allTags.filter((tag) => tag.is_active || assignedTagIds.has(tag.id)) : allTags;
-        setCategories(c); setCurrencies(u); setFavorites(f); setTags(visibleTags);
-        if (!initialExpense && c.length) setForm((old) => ({ ...old, category_id: old.category_id || c[0].id }));
-        const requested = !initialExpense ? sessionStorage.getItem("favoriteToLoad") : null;
-        const favorite = f.find((item) => item.id === requested);
-        if (favorite) {
-          const visibleTagIds = new Set(visibleTags.map((tag) => tag.id));
-          setForm((old) => favoriteForm(old, { ...favorite, tags: favorite.tags?.filter((tag) => visibleTagIds.has(tag.id)) }));
-          setMessage(`已載入「${favorite.item_name}」，確認後即可儲存。`);
-          sessionStorage.removeItem("favoriteToLoad");
-        }
+        applySettings(fresh);
+        setStale(false);
+        if (!initialExpense) writeCachedSettings(fresh);
       } catch (cause) {
         if (!cancelled) {
-          setRequiresLogin(cause instanceof ExpenseSettingsError && cause.requiresLogin);
-          if (cause instanceof ExpenseSettingsError && cause.requiresLogin) {
+          const loginRequired = cause instanceof ExpenseSettingsError && cause.requiresLogin;
+          setRequiresLogin(loginRequired);
+          if (loginRequired) {
+            clearCachedSettings();
             router.replace("/login"); router.refresh();
           }
-          setLoadError(cause instanceof ExpenseSettingsError ? cause.message : "無法載入記帳設定，請重新載入。");
+          if (cached && !loginRequired) setStale(true);
+          else setLoadError(cause instanceof ExpenseSettingsError ? cause.message : "無法載入記帳設定，請重新載入。");
         }
       } finally {
         controller.abort();
@@ -73,17 +91,20 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
     setLoadError("");
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
+  // Cached settings are already on screen: refresh quietly, without a spinner.
+  const refreshStale = useCallback(() => setLoadAttempt((attempt) => attempt + 1), []);
 
   useEffect(() => {
-    if (!loadError || requiresLogin) return;
-    const resume = () => { if (document.visibilityState === "visible") retryLoad(); };
-    window.addEventListener("online", retryLoad);
+    if (!(loadError || stale) || requiresLogin) return;
+    const retry = loadError ? retryLoad : refreshStale;
+    const resume = () => { if (document.visibilityState === "visible") retry(); };
+    window.addEventListener("online", retry);
     document.addEventListener("visibilitychange", resume);
     return () => {
-      window.removeEventListener("online", retryLoad);
+      window.removeEventListener("online", retry);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [loadError, requiresLogin, retryLoad]);
+  }, [loadError, stale, requiresLogin, retryLoad, refreshStale]);
 
   const selectedFavorite = useMemo(() => favorites.find((favorite) => favorite.item_name === form.item_name && favorite.category_id === form.category_id), [favorites, form.item_name, form.category_id]);
   const schedule = useMemo(() => {
@@ -112,6 +133,7 @@ export function ExpenseForm({ initialExpense, onSaved }: { initialExpense?: Expe
   if (!categories.length) return <div className="card text-center"><div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-moss-100 text-moss-700"><Heart /></div><h2 className="text-xl font-bold">先建立第一個分類</h2><p className="mx-auto mt-2 max-w-sm text-stone-500">分類是每筆帳目的必填資料。建立完成後，就能開始記帳。</p><Link className="btn-primary mt-6" href="/app/settings">前往建立分類</Link></div>;
 
   return <div className="space-y-5">
+    {stale && <p role="status" className="rounded-2xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800">目前顯示上次載入的分類與常用項目，連線恢復後會自動更新。<button type="button" className="ml-2 font-semibold underline" onClick={refreshStale}>立即更新</button></p>}
     {!initialExpense && favorites.length > 0 && <section><div className="mb-3 flex items-center gap-2"><Heart size={18} className="text-coral" /><h2 className="font-semibold">從常用項目開始</h2></div><div className="flex gap-2 overflow-x-auto pb-2">{favorites.map((favorite) => <button type="button" key={favorite.id} onClick={() => loadFavorite(favorite)} className={`shrink-0 rounded-2xl border px-4 py-3 text-left transition ${selectedFavorite?.id === favorite.id ? "border-moss-500 bg-moss-50" : "border-stone-200 bg-white hover:border-moss-100"}`}><span className="block font-medium">{favorite.item_name}</span><span className="text-xs text-stone-400">{favorite.currency_code} {favorite.default_amount}</span></button>)}</div></section>}
     <form onSubmit={submit} className="card space-y-5">
       {!initialExpense && <div><p className="label">帳目類型 *</p><div className="grid grid-cols-2 gap-2"><button type="button" aria-pressed={form.expense_type === "general"} onClick={() => changeType("general")} className={`rounded-2xl border p-4 text-left ${form.expense_type === "general" ? "border-moss-500 bg-moss-50" : "border-stone-200"}`}><span className="font-semibold">一般支出</span><span className="mt-1 block text-xs text-stone-500">付款與費用同時發生</span></button><button type="button" aria-pressed={form.expense_type === "prepaid"} onClick={() => changeType("prepaid")} className={`rounded-2xl border p-4 text-left ${form.expense_type === "prepaid" ? "border-moss-500 bg-moss-50" : "border-stone-200"}`}><span className="font-semibold">預付支出</span><span className="mt-1 block text-xs text-stone-500">一次付款，分期認列費用</span></button></div></div>}

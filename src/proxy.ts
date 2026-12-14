@@ -22,11 +22,11 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  // Only refresh cookies here. Protected pages still verify identity with getUser,
-  // and database access is independently protected by RLS.
+  // Only refresh cookies here; database access is protected by RLS.
   await supabase.auth.getSession();
   return response;
 }
 
-// Login restores the session in the browser so its UI never waits on the proxy.
-export const config = { matcher: ["/app/:path*", "/update-password"] };
+// /app/* is a static shell: the browser client restores and refreshes the session
+// itself, so app pages never wait for a server function before they can render.
+export const config = { matcher: ["/update-password"] };

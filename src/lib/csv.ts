@@ -157,13 +157,13 @@ export function validatePrepaidCsvGroup(rows: ParsedCsvRow[]) {
   try { schedule = generateAmortizationSchedule({ amount: parent.amount, startDate: parent.amortization_start_date, unit: parent.amortization_unit, periods: parent.amortization_periods }); }
   catch (error) { return error instanceof Error ? error.message : "預付排程不正確"; }
   if (children.length !== schedule.length || rows.length !== children.length + 1) return "攤提子帳數量與父帳期數不一致";
-  const parentTags = [...parent.tag_names].sort().join("\u0000");
+  const parentTags = parent.tag_names.toSorted().join("\u0000");
   for (let index = 0; index < children.length; index++) {
     const child = children[index]; const expected = schedule[index];
     if (child.parent_expense_id !== parent.id || child.amortization_sequence !== expected.sequence) return "攤提父子關聯或期別序號不正確";
     if (child.expense_date !== expected.expense_date || String(child.amount) !== expected.amount_text) return "攤提日期或金額與父帳排程不一致";
     if (child.item_name !== parent.item_name || child.currency_code !== parent.currency_code || child.category_name !== parent.category_name || child.note !== parent.note || child.exchange_rate_to_twd !== parent.exchange_rate_to_twd) return "攤提子帳未完整繼承父帳資料";
-    if ([...child.tag_names].sort().join("\u0000") !== parentTags) return "攤提子帳 Tag 與父帳不一致";
+    if (child.tag_names.toSorted().join("\u0000") !== parentTags) return "攤提子帳 Tag 與父帳不一致";
   }
   return "";
 }
