@@ -1,12 +1,11 @@
 // 小帳本 service worker.
 // Caches only the app shell (HTML pages and hashed build assets) on this origin.
 // Account data always comes straight from Supabase and is never cached here.
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
 const STATIC_LIMIT = 200;
 const PAGE_LIMIT = 20;
-const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -31,10 +30,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Page loads: network first so deployments show up, with a cached fallback when
-  // the network is slow or offline.
+  // Page loads: the HTML is a static shell without account data, so show the cached
+  // copy at once and refresh it in the background (stale-while-revalidate). A new
+  // deployment appears on the next open.
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(event, request));
+    event.respondWith(staleWhileRevalidate(event, request));
   }
 });
 
@@ -50,7 +50,7 @@ async function cacheFirst(request) {
   return response;
 }
 
-async function networkFirst(event, request) {
+async function staleWhileRevalidate(event, request) {
   const cache = await caches.open(PAGE_CACHE);
   const key = new URL(request.url);
   key.search = "";
@@ -64,9 +64,7 @@ async function networkFirst(event, request) {
   event.waitUntil(network.catch(() => undefined));
 
   const cached = await cache.match(key.href);
-  if (!cached) return network;
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), NETWORK_TIMEOUT_MS));
-  return Promise.race([network.catch(() => cached), timeout]);
+  return cached ?? network;
 }
 
 async function trim(cacheName, limit) {

@@ -2,7 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  /* Use each device's built-in Traditional Chinese font: no font download at all.
+     iOS/macOS: PingFang TC, Windows: Microsoft JhengHei, Android: Noto Sans CJK. */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", "Heiti TC", sans-serif;
+}
 * { box-sizing: border-box; }
 html { background: #e7ead6; }
 body {
@@ -12,7 +17,7 @@ body {
     radial-gradient(circle at 15% -10%, rgba(254, 210, 79, .11), transparent 34rem),
     radial-gradient(circle at 100% 20%, rgba(126, 193, 81, .1), transparent 30rem),
     #e7ead6;
-  font-family: var(--font-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 button, input, select, textarea { font: inherit; }
 button { -webkit-tap-highlight-color: transparent; }

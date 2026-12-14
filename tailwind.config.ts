@@ -15,7 +15,7 @@ export default {
         amber: { 50: "#f2edcf", 100: "#ebe1a8", 200: "#dfcc6f", 700: "#756000", 800: "#574800" }
       },
       boxShadow: { card: "0 18px 44px rgba(54, 62, 32, .10), inset 0 1px rgba(255,255,255,.45)" },
-      fontFamily: { sans: ["var(--font-sans)", "system-ui", "sans-serif"] }
+      fontFamily: { sans: ["var(--font-sans)"] }
     },
   },
   plugins: [],
