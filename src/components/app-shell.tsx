@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Heart, List, LogOut, PlusCircle, Settings, WalletCards } from "lucide-react";
+import { BarChart3, Heart, List, LogOut, PiggyBank, PlusCircle, Settings, WalletCards } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isSqliteDevelopment } from "@/lib/backend";
 import { clearCachedSettings } from "@/lib/settings-cache";
@@ -13,6 +13,7 @@ const NAV = [
   { href: "/app", label: "記一筆", icon: PlusCircle },
   { href: "/app/expenses", label: "帳目", icon: List },
   { href: "/app/analytics", label: "統計", icon: BarChart3 },
+  { href: "/app/budget", label: "預算", icon: PiggyBank },
   { href: "/app/favorites", label: "常用", icon: Heart },
   { href: "/app/settings", label: "設定", icon: Settings },
 ];
@@ -47,6 +48,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="mt-auto border-t border-stone-100 pt-4"><p className="min-h-4 truncate px-2 text-xs text-stone-400">{email}</p>{!sqlite && <button type="button" onClick={logout} className="mt-2 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium text-stone-500 hover:bg-red-50 hover:text-red-700"><LogOut size={18} />登出</button>}</div>
     </aside>
     <main className="w-full pb-24 md:ml-64 md:pb-8"><div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 md:py-9"><SessionRecovery />{sqlite && <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800">SQLite 本機開發模式 · 資料只保存在這台電腦</div>}{children}</div></main>
-    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-stone-200 bg-white/95 px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur md:hidden">{NAV.map(({ href, label, icon: Icon }) => { const active = href === "/app" ? pathname === href : pathname.startsWith(href); return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium ${active ? "text-moss-700" : "text-stone-400"}`}><Icon size={21} strokeWidth={active ? 2.5 : 2} />{label}</Link>; })}</nav>
+    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-stone-200 bg-white/95 px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur md:hidden">{NAV.map(({ href, label, icon: Icon }) => { const active = href === "/app" ? pathname === href : pathname.startsWith(href); return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium ${active ? "text-moss-700" : "text-stone-400"}`}><Icon size={21} strokeWidth={active ? 2.5 : 2} />{label}</Link>; })}</nav>
   </div>;
 }

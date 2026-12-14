@@ -4,6 +4,8 @@ export type Category = {
   name: string;
   is_active: boolean;
   sort_order: number;
+  /** Monthly limit in TWD; null or missing means no budget. */
+  monthly_budget_twd?: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -23,6 +25,8 @@ export type Tag = {
   name: string;
   is_active: boolean;
   sort_order: number;
+  /** Overall limit in TWD across all months; null or missing means no budget. */
+  budget_twd?: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -133,4 +137,11 @@ export type ExpenseFilters = {
   tagId: string;
   expenseTypes: ExpenseType[];
   includeFutureAmortized: boolean;
+};
+
+/** Recognized spending (general + amortized) in TWD, keyed by category or tag id. */
+export type BudgetSpending = {
+  month: string;
+  categories: Record<string, number>;
+  tags: Record<string, number>;
 };

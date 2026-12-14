@@ -4,7 +4,8 @@ import { isSqliteDevelopment } from "@/lib/backend";
 import { normalizeExpenseInput, paymentDateSchema } from "@/lib/validation";
 import { todayInTaipei } from "@/lib/date";
 import { formDefaultsSchema, parseFormDefaults, type ExpenseFormDefaults } from "@/lib/form-defaults";
-import type { Category, EnabledCurrency, Expense, ExpenseFilters, ExpenseInput, FavoriteInput, FavoriteTemplate, ImportedExpenseRecord, Tag } from "@/types/domain";
+import { BUDGET_EXPENSE_TYPES, budgetAmountSchema, monthRange, numericBudget } from "@/lib/budget";
+import type { BudgetSpending, Category, EnabledCurrency, Expense, ExpenseFilters, ExpenseInput, FavoriteInput, FavoriteTemplate, ImportedExpenseRecord, Tag } from "@/types/domain";
 
 const LOCAL_USER_ID = "local-dev-user";
 
@@ -37,7 +38,7 @@ export async function listCategories(includeInactive = false) {
   if (!includeInactive) query = query.eq("is_active", true);
   const { data, error } = await query;
   if (error) throw error;
-  return data as Category[];
+  return (data ?? []).map((row) => ({ ...row, monthly_budget_twd: numericBudget(row.monthly_budget_twd) })) as Category[];
 }
 
 export async function listCurrencies(includeInactive = false) {
@@ -55,7 +56,7 @@ export async function listTags(includeInactive = false) {
   if (!includeInactive) query = query.eq("is_active", true);
   const { data, error } = await query;
   if (error) throw error;
-  return data as Tag[];
+  return (data ?? []).map((row) => ({ ...row, budget_twd: numericBudget(row.budget_twd) })) as Tag[];
 }
 
 export async function listFavorites(includeInactive = false) {
@@ -259,6 +260,50 @@ export async function toggleFavorite(id: string, isActive: boolean) {
 }
 
 export async function currentUserId() { return userId(); }
+
+export const BUDGET_MIGRATION_MESSAGE = "資料庫尚未啟用預算功能，請先在 Supabase SQL Editor 執行 012_budgets.sql。";
+const PAGE_SIZE = 1000;
+
+// PostgREST returns at most 1000 rows per request, so read in pages.
+async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) return rows;
+  }
+}
+
+/** This month's recognized spending per category, and all-time spending per tag. */
+export async function getBudgetSpending(month: string): Promise<BudgetSpending> {
+  if (isSqliteDevelopment()) return devGet<BudgetSpending>("budgetSpending", { month });
+  const client = createClient(); const { from, to } = monthRange(month);
+  const [expenseRows, tagRows] = await Promise.all([
+    readAll<{ category_id: string; amount_twd: number | string }>((start, end) => client.from("expenses").select("category_id, amount_twd").in("expense_type", [...BUDGET_EXPENSE_TYPES]).gte("expense_date", from).lte("expense_date", to).order("id").range(start, end)),
+    readAll<{ tag_id: string; expenses: { amount_twd: number | string } | null }>((start, end) => client.from("expense_tags").select("tag_id, expenses!inner(amount_twd)").in("expenses.expense_type", [...BUDGET_EXPENSE_TYPES]).order("expense_id").order("tag_id").range(start, end)),
+  ]);
+  const categories: Record<string, number> = {}; const tags: Record<string, number> = {};
+  for (const row of expenseRows) categories[row.category_id] = (categories[row.category_id] ?? 0) + Number(row.amount_twd);
+  for (const row of tagRows) if (row.expenses) tags[row.tag_id] = (tags[row.tag_id] ?? 0) + Number(row.expenses.amount_twd);
+  return { month, categories, tags };
+}
+
+export async function setCategoryBudget(id: string, budget: number | null) {
+  const value = budget == null ? null : budgetAmountSchema.parse(budget);
+  if (isSqliteDevelopment()) { await devPost({ action: "setCategoryBudget", id, budget: value }); return; }
+  const { error } = await createClient().from("categories").update({ monthly_budget_twd: value }).eq("id", id);
+  if (missingColumn(error)) throw new Error(BUDGET_MIGRATION_MESSAGE);
+  if (error) throw error;
+}
+
+export async function setTagBudget(id: string, budget: number | null) {
+  const value = budget == null ? null : budgetAmountSchema.parse(budget);
+  if (isSqliteDevelopment()) { await devPost({ action: "setTagBudget", id, budget: value }); return; }
+  const { error } = await createClient().from("tags").update({ budget_twd: value }).eq("id", id);
+  if (missingColumn(error)) throw new Error(BUDGET_MIGRATION_MESSAGE);
+  if (error) throw error;
+}
 
 export const FORM_DEFAULTS_MIGRATION_MESSAGE = "資料庫尚未啟用預設值功能，請先在 Supabase SQL Editor 執行 011_expense_form_defaults.sql。";
 // The column comes from migration 011; until it runs, reads fall back to "no defaults".

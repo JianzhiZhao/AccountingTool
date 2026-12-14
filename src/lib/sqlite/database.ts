@@ -10,7 +10,7 @@ const globalSqlite = globalThis as typeof globalThis & {
 };
 
 export const LOCAL_USER_ID = "local-dev-user";
-const LOCAL_SCHEMA_VERSION = 9;
+const LOCAL_SCHEMA_VERSION = 10;
 
 export function getSqliteDatabase() {
   if (process.env.NODE_ENV !== "development") throw new Error("SQLite 僅能在開發模式使用");
@@ -198,6 +198,10 @@ export function getSqliteDatabase() {
     );
     create index if not exists favorite_template_tags_tag_idx on favorite_template_tags(tag_id, favorite_template_id);
   `);
+  const budgetCategoryColumns = database.prepare("pragma table_info(categories)").all() as { name: string }[];
+  if (!budgetCategoryColumns.some((column) => column.name === "monthly_budget_twd")) database.exec("alter table categories add column monthly_budget_twd text");
+  const budgetTagColumns = database.prepare("pragma table_info(tags)").all() as { name: string }[];
+  if (!budgetTagColumns.some((column) => column.name === "budget_twd")) database.exec("alter table tags add column budget_twd text");
   database.exec(`
     create table if not exists user_settings (
       user_id text primary key,

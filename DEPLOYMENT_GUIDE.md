@@ -105,8 +105,9 @@ npm run build
 9. [`supabase/migrations/009_edit_prepaid_payment_date.sql`](supabase/migrations/009_edit_prepaid_payment_date.sql)
 10. [`supabase/migrations/010_fix_prepaid_payment_date_validation.sql`](supabase/migrations/010_fix_prepaid_payment_date_validation.sql)
 11. [`supabase/migrations/011_expense_form_defaults.sql`](supabase/migrations/011_expense_form_defaults.sql)
+12. [`supabase/migrations/012_budgets.sql`](supabase/migrations/012_budgets.sql)
 
-每次只執行一個檔案，確認成功後再執行下一個。順序不能顛倒：`002` 至 `004` 建立 Tag 與預設匯率，`005` 至 `007` 建立排序與啟用狀態，`008` 建立預付與攤提的關聯及保護規則，`009`、`010` 允許修改預付付款日期，`011` 在 `user_settings` 新增「記一筆預設值」欄位（只新增欄位，不改動既有資料；可重複執行）。
+每次只執行一個檔案，確認成功後再執行下一個。順序不能顛倒：`002` 至 `004` 建立 Tag 與預設匯率，`005` 至 `007` 建立排序與啟用狀態，`008` 建立預付與攤提的關聯及保護規則，`009`、`010` 允許修改預付付款日期，`011` 在 `user_settings` 新增「記一筆預設值」欄位（只新增欄位，不改動既有資料；可重複執行），`012` 在分類與 Tag 新增預算欄位（同樣只新增欄位、可重複執行）。
 
 ### 已經使用中的 Supabase 專案
 

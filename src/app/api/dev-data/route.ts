@@ -6,6 +6,7 @@ import { getSqliteDatabase, LOCAL_USER_ID } from "@/lib/sqlite/database";
 import { paymentDateSchema, normalizeExpenseInput, categoryNameSchema, exchangeRateSchema, orderedIdsSchema, tagIdsSchema, tagNameSchema } from "@/lib/validation";
 import { generateAmortizationSchedule } from "@/lib/amortization";
 import { formDefaultsSchema, parseFormDefaults } from "@/lib/form-defaults";
+import { BUDGET_EXPENSE_TYPES, budgetAmountSchema, monthRange, numericBudget } from "@/lib/budget";
 import type { ImportedExpenseRecord } from "@/types/domain";
 
 export const runtime = "nodejs";
@@ -20,13 +21,22 @@ export async function GET(request: NextRequest) {
   try {
     const db = getSqliteDatabase(); const resource = request.nextUrl.searchParams.get("resource");
     const includeInactive = request.nextUrl.searchParams.get("includeInactive") === "true";
+    if (resource === "budgetSpending") {
+      const month = String(request.nextUrl.searchParams.get("month") ?? "");
+      if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("月份格式不正確");
+      const { from, to } = monthRange(month);
+      const types = BUDGET_EXPENSE_TYPES.map((type) => `'${type}'`).join(",");
+      const categoryRows = db.prepare(`select category_id as id, sum(cast(amount as real) * cast(exchange_rate_to_twd as real)) as spent from expenses where expense_type in (${types}) and expense_date between ? and ? group by category_id`).all(from, to) as { id: string; spent: number }[];
+      const tagRows = db.prepare(`select et.tag_id as id, sum(cast(e.amount as real) * cast(e.exchange_rate_to_twd as real)) as spent from expense_tags et join expenses e on e.id = et.expense_id where e.expense_type in (${types}) group by et.tag_id`).all() as { id: string; spent: number }[];
+      return NextResponse.json({ month, categories: Object.fromEntries(categoryRows.map((row) => [row.id, row.spent])), tags: Object.fromEntries(tagRows.map((row) => [row.id, row.spent])) });
+    }
     if (resource === "formDefaults") {
       const row = db.prepare("select expense_form_defaults from user_settings where user_id=?").get(LOCAL_USER_ID) as { expense_form_defaults: string } | undefined;
       return NextResponse.json(parseFormDefaults(JSON.parse(row?.expense_form_defaults ?? "{}")));
     }
     if (resource === "categories") {
       const rows = db.prepare(`select * from categories ${includeInactive ? "" : "where is_active = 1"} order by sort_order, name collate nocase`).all();
-      return NextResponse.json(rows.map((row) => booleanRow(row as Record<string, unknown>)));
+      return NextResponse.json(rows.map((row) => { const value = booleanRow(row as Record<string, unknown>); return { ...value, monthly_budget_twd: numericBudget(value.monthly_budget_twd) }; }));
     }
     if (resource === "currencies") {
       const rows = db.prepare(`select * from enabled_currencies ${includeInactive ? "" : "where is_active = 1"} order by code`).all();
@@ -34,7 +44,7 @@ export async function GET(request: NextRequest) {
     }
     if (resource === "tags") {
       const rows = db.prepare(`select * from tags ${includeInactive ? "" : "where is_active = 1"} order by sort_order, name collate nocase`).all();
-      return NextResponse.json(rows.map((row) => booleanRow(row as Record<string, unknown>)));
+      return NextResponse.json(rows.map((row) => { const value = booleanRow(row as Record<string, unknown>); return { ...value, budget_twd: numericBudget(value.budget_twd) }; }));
     }
     if (resource === "favorites") {
       const rows = db.prepare(`select f.*, c.name as category_name, c.is_active as category_active from favorite_templates f join categories c on c.id = f.category_id ${includeInactive ? "" : "where f.is_active = 1"} order by f.sort_order, f.created_at`).all();
@@ -72,6 +82,12 @@ export async function POST(request: NextRequest) {
   if (!isSqliteDevelopment()) return unavailable();
   try {
     const db = getSqliteDatabase(); const body = await request.json() as Record<string, unknown>; const action = String(body.action ?? ""); const now = new Date().toISOString();
+    if (action === "setCategoryBudget" || action === "setTagBudget") {
+      const budget = body.budget == null ? null : budgetAmountSchema.parse(body.budget);
+      const table = action === "setCategoryBudget" ? "categories" : "tags"; const column = action === "setCategoryBudget" ? "monthly_budget_twd" : "budget_twd";
+      db.prepare(`update ${table} set ${column}=?, updated_at=? where id=?`).run(budget == null ? null : String(budget), now, String(body.id));
+      return NextResponse.json({ ok: true });
+    }
     if (action === "saveFormDefaults") {
       const defaults = formDefaultsSchema.parse(body.defaults ?? {});
       db.prepare("insert into user_settings (user_id, expense_form_defaults, created_at, updated_at) values (?, ?, ?, ?) on conflict(user_id) do update set expense_form_defaults=excluded.expense_form_defaults, updated_at=excluded.updated_at").run(LOCAL_USER_ID, JSON.stringify(defaults), now, now);

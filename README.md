@@ -24,7 +24,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ## Supabase 正式模式
 
 1. 在 Supabase 建立免費專案。
-2. 於 Supabase SQL Editor 依檔名順序執行 `001` 至 `011` migration；預付與攤提功能位於 `008_prepaid_amortized_expenses.sql`，設定頁的「記一筆預設值」需要 `011_expense_form_defaults.sql`。
+2. 於 Supabase SQL Editor 依檔名順序執行 `001` 至 `012` migration；預付與攤提功能位於 `008_prepaid_amortized_expenses.sql`，設定頁的「記一筆預設值」需要 `011_expense_form_defaults.sql`，「預算」頁需要 `012_budgets.sql`。
 3. 依下方步驟建立私人帳號並關閉公開註冊。
 
 正式建置與 Vercel 部署固定使用 Supabase；SQLite API 在非開發環境會直接停用。

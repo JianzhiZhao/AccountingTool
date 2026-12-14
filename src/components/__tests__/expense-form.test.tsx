@@ -9,8 +9,9 @@ vi.mock("@/lib/backend", () => ({ isSqliteDevelopment: () => true }));
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-const { categoryId, getFormDefaults, listFavorites, listTags, saveExpense } = vi.hoisted(() => ({
+const { categoryId, getBudgetSpending, getFormDefaults, listFavorites, listTags, saveExpense } = vi.hoisted(() => ({
   getFormDefaults: vi.fn().mockResolvedValue({}),
+  getBudgetSpending: vi.fn().mockResolvedValue({ month: "2026-12", categories: {}, tags: {} }),
   categoryId: "11111111-1111-4111-8111-111111111111",
   listFavorites: vi.fn().mockResolvedValue([
     {
@@ -51,11 +52,26 @@ vi.mock("@/lib/data", () => ({
   listTags,
   saveExpense,
   getFormDefaults,
+  getBudgetSpending,
 }));
 
 describe("ExpenseForm", () => {
   afterEach(cleanup);
-  beforeEach(() => { vi.clearAllMocks(); getFormDefaults.mockResolvedValue({}); sessionStorage.clear(); localStorage.clear(); });
+  beforeEach(() => { vi.clearAllMocks(); getBudgetSpending.mockResolvedValue({ month: "2026-12", categories: {}, tags: {} }); getFormDefaults.mockResolvedValue({}); sessionStorage.clear(); localStorage.clear(); });
+
+  it("shows this month's spending for the selected category against its budget", async () => {
+    vi.mocked(listCategories).mockResolvedValueOnce([{ id: categoryId, user_id: "dev-user", name: "交通", is_active: true, sort_order: 0, monthly_budget_twd: 1000, created_at: "2026-08-21", updated_at: "2026-08-21" }]);
+    getBudgetSpending.mockResolvedValue({ month: "2026-12", categories: { [categoryId]: 750 }, tags: {} });
+    render(<ExpenseForm />);
+    const line = await screen.findByText(/本月已花/);
+    expect(line.textContent).toContain("750");
+    expect(line.textContent).toContain("1,000");
+    expect(screen.getByText(/剩/).textContent).toContain("250");
+    fireEvent.change(screen.getByLabelText("項目名稱 *"), { target: { value: "公車" } });
+    fireEvent.change(screen.getByLabelText("金額 *"), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: "完成記帳" }));
+    await waitFor(() => expect(getBudgetSpending).toHaveBeenCalledTimes(2));
+  });
 
   it("fills a new form with the saved defaults and returns to them after saving", async () => {
     getFormDefaults.mockResolvedValue({ item_name: "通勤", amount: 30, note: "悠遊卡", currency_code: "JPY", tag_ids: ["22222222-2222-4222-8222-222222222222"] });

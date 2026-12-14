@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, BarChart3, CalendarRange, ChevronRight, LoaderCircle, PieChart as PieChartIcon, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarRange, ChevronRight, Hash, LoaderCircle, PieChart as PieChartIcon, PiggyBank, TrendingUp, Wallet } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { listExpenses } from "@/lib/data";
+import { getBudgetSpending, listCategories, listExpenses, listTags } from "@/lib/data";
+import { budgetStatus, formatMonthZh } from "@/lib/budget";
 import { currentMonthToToday, formatDateZh, monthToDateRange, todayInTaipei } from "@/lib/date";
 import { formatMoney, monthlyAccountingTrend, summarizeAccounting, summarizeExpenses } from "@/lib/analytics";
-import type { Expense, ExpenseType } from "@/types/domain";
+import type { BudgetSpending, Category, Expense, ExpenseType, Tag } from "@/types/domain";
 import { StatusMessage } from "./status-message";
+import { BudgetBar } from "./budget-bar";
 
 const axisStyle = { fontSize: 11, fill: "#656c52" };
 const tooltipStyle = { backgroundColor: "#f4f3e6", border: "1px solid #ced2b5", borderRadius: 14, color: "#252a1f" };
@@ -61,6 +63,16 @@ export function AnalyticsDashboard() {
   const visibleExpenses = sortedExpenses.slice(pageStart, pageStart + 20);
   const accounting = useMemo(() => summarizeAccounting(periodExpenses, throughEndExpenses), [periodExpenses, throughEndExpenses]);
   const trendData = useMemo(() => monthlyAccountingTrend(periodExpenses), [periodExpenses]);
+  // Budgets are monthly, so the category section uses the month the selected range ends in.
+  const budgetMonth = range.to.slice(0, 7);
+  const [budgets, setBudgets] = useState<{ categories: Category[]; tags: Tag[]; spending: BudgetSpending } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => Promise.all([listCategories(true), listTags(true), getBudgetSpending(budgetMonth)]))
+      .then(([categories, tags, spending]) => { if (!cancelled) setBudgets({ categories, tags, spending }); })
+      .catch(() => { if (!cancelled) setBudgets(null); });
+    return () => { cancelled = true; };
+  }, [budgetMonth]);
   const includesDoubleCount = selectedTypes.includes("prepaid") && selectedTypes.includes("amortized");
   const includesFuture = range.to > todayInTaipei();
 
@@ -90,6 +102,7 @@ export function AnalyticsDashboard() {
         <article className="card sm:col-span-2"><div className="flex items-center gap-2 text-sm font-medium text-stone-500"><Wallet size={18} />篩選合計</div><p className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">{formatMoney(summary.totalTwd)}</p><p className="mt-2 text-xs text-stone-400">依所選帳目類型及每筆保存匯率換算</p></article>
         {summary.byCurrency.length ? summary.byCurrency.slice(0, 2).map((item) => <article key={item.name} className="card"><p className="text-sm font-medium text-stone-500">{item.name} 原幣總額</p><p className="mt-3 text-2xl font-bold">{formatMoney(item.value, item.name)}</p></article>) : <article className="card sm:col-span-2"><p className="text-stone-400">此期間尚無符合類型的帳目</p></article>}
       </section>
+      {budgets && <BudgetSection month={budgetMonth} categories={budgets.categories} tags={budgets.tags} spending={budgets.spending} />}
       <section className="grid gap-5 xl:grid-cols-2">
         <article className="card"><div className="mb-5 flex items-center gap-2"><TrendingUp className="text-moss-600" size={20} /><h2 className="font-bold">每月現金流與費用認列</h2></div><div className="h-72">{trendData.length ? <ResponsiveContainer width="100%" height="100%"><LineChart data={trendData} margin={{ left: 4, right: 8 }}><CartesianGrid strokeDasharray="3 3" stroke="#ced2b5" /><XAxis dataKey="date" tick={axisStyle} axisLine={{ stroke: "#b8be9c" }} tickLine={{ stroke: "#b8be9c" }} /><YAxis tick={axisStyle} axisLine={false} tickLine={false} width={56} /><Tooltip contentStyle={tooltipStyle} formatter={(value) => formatMoney(Number(value))} /><Legend /><Line type="monotone" name="現金流" dataKey="cashFlow" stroke="#ef8354" strokeWidth={3} /><Line type="monotone" name="費用認列" dataKey="recognized" stroke="#7ec151" strokeWidth={3} /><Line type="monotone" name="差異" dataKey="difference" stroke="#64748b" strokeWidth={2} strokeDasharray="5 4" /></LineChart></ResponsiveContainer> : <EmptyChart />}</div></article>
         <article className="card"><div className="mb-5 flex items-center gap-2"><BarChart3 className="text-coral" size={20} /><h2 className="font-bold">篩選分類分布</h2></div><div className="h-72">{summary.byCategory.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={summary.byCategory.slice(0, 8)} layout="vertical" margin={{ left: 8, right: 12 }}><CartesianGrid strokeDasharray="3 3" stroke="#ced2b5" /><XAxis type="number" tick={axisStyle} axisLine={{ stroke: "#b8be9c" }} tickLine={{ stroke: "#b8be9c" }} /><YAxis dataKey="name" type="category" tick={{ ...axisStyle, fontSize: 12 }} axisLine={false} tickLine={false} width={72} /><Tooltip contentStyle={tooltipStyle} formatter={(value) => formatMoney(Number(value))} /><Bar dataKey="value" fill="#fed24f" radius={[0, 8, 8, 0]} /></BarChart></ResponsiveContainer> : <EmptyChart />}</div></article>
@@ -116,3 +129,15 @@ export function AnalyticsDashboard() {
 
 function Metric({ label, value, note }: { label: string; value: number; note: string }) { return <article className="card"><p className="text-sm font-medium text-stone-500">{label}</p><p className="mt-3 text-2xl font-bold">{formatMoney(value)}</p><p className="mt-2 text-xs text-stone-400">{note}</p></article>; }
 function EmptyChart() { return <div className="flex h-full items-center justify-center text-sm text-stone-400">此期間尚無資料</div>; }
+
+function BudgetSection({ month, categories, tags, spending }: { month: string; categories: Category[]; tags: Tag[]; spending: BudgetSpending }) {
+  const byRatio = <T extends { spent: number; budget: number }>(items: T[]) => items.toSorted((a, b) => b.spent / b.budget - a.spent / a.budget);
+  const categoryItems = byRatio(categories.flatMap((category) => category.monthly_budget_twd ? [{ id: category.id, name: category.name, budget: category.monthly_budget_twd, spent: spending.categories[category.id] ?? 0 }] : []));
+  const tagItems = byRatio(tags.flatMap((tag) => tag.budget_twd ? [{ id: tag.id, name: `#${tag.name}`, budget: tag.budget_twd, spent: spending.tags[tag.id] ?? 0 }] : []));
+  if (!categoryItems.length && !tagItems.length) return <section className="card flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><PiggyBank className="text-coral" size={20} /><h2 className="font-bold">預算進度</h2></div><Link href="/app/budget" className="text-sm font-medium text-moss-700 hover:underline">尚未設定預算，前往設定</Link></section>;
+  const overCount = [...categoryItems, ...tagItems].filter((item) => budgetStatus(item.spent, item.budget).over).length;
+  return <section className="grid gap-5 xl:grid-cols-2">
+    {categoryItems.length > 0 && <article className="card"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><PiggyBank className="text-coral" size={20} /><h2 className="font-bold">分類預算 · {formatMonthZh(month)}</h2></div>{overCount > 0 && <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700">{overCount} 項超支</span>}</div><p className="mt-1 text-xs text-stone-400">依一般＋攤提計算；月份取所選期間的結束月份</p><div className="mt-4 space-y-4">{categoryItems.map((item) => <div key={item.id}><p className="mb-1.5 text-sm font-medium">{item.name}</p><BudgetBar spent={item.spent} budget={item.budget} spentLabel="本月" /></div>)}</div></article>}
+    {tagItems.length > 0 && <article className="card"><div className="flex items-center gap-2"><Hash className="text-coral" size={20} /><h2 className="font-bold">Tag 預算 · 累計</h2></div><p className="mt-1 text-xs text-stone-400">不分月份，計算所有帶有該 Tag 的帳目</p><div className="mt-4 space-y-4">{tagItems.map((item) => <div key={item.id}><p className="mb-1.5 text-sm font-medium">{item.name}</p><BudgetBar spent={item.spent} budget={item.budget} spentLabel="累計" /></div>)}</div></article>}
+  </section>;
+}
