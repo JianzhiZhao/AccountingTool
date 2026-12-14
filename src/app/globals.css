@@ -35,21 +35,21 @@ button { -webkit-tap-highlight-color: transparent; }
   select.field { color-scheme: light; }
 }
 
-/* iOS Safari gives native date controls an intrinsic inline size that can
-   exceed a narrow grid or flex item even when width and max-width are 100%. */
-input[type="date"].field {
+/* iOS Safari gives native date and month controls an intrinsic inline size that
+   can exceed a narrow grid or flex item even when width and max-width are 100%. */
+input:is([type="date"], [type="month"]).field {
   inline-size: 100%;
   min-inline-size: 0;
   max-inline-size: 100%;
 }
 
 @supports (-webkit-touch-callout: none) {
-  input[type="date"].field {
+  input:is([type="date"], [type="month"]).field {
     -webkit-appearance: none;
     appearance: none;
   }
 
-  input[type="date"].field::-webkit-date-and-time-value {
+  input:is([type="date"], [type="month"]).field::-webkit-date-and-time-value {
     min-width: 0;
     text-align: left;
   }
